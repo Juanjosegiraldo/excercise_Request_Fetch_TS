@@ -1,44 +1,111 @@
-//fetch
-
 interface ApiResponse<T> {
-    data:T | null;  //esto es el cuerpo del body en caso tal de que salga bien
-    error:string | null; //error en caso tal de que salga mal
-    status:number;  //codigo http [200, 400, 401, 500]
+  data: T | null;
+  status: number;
+  error: string | null;
 }
 
-async function apiRequest<T>(url:string): Promise<ApiResponse<T>>{
-    try {
-        const res = await fetch(url);
+type ListResponse<T> = {
+  results: T[];
+};
 
-        if (!res.ok) {
-            return {
-                data:null,
-                error: `Error a la hora de hacer la peticion: ${res.statusText}`,
-                status: res.status
-            }
-        }
+type Character = {
+  id: number;
+  name: string;
+  status: string;
+  species: string;
+  gender: string;
+  image: string;
+};
 
-        const body: unknown = await res.json();
+type ApiLocation = {
+  id: number;
+  name: string;
+  type: string;
+  dimension: string;
+};
 
-        if (body === null || body === undefined) {
-            return{
-                data:null,
-                error: "Error en la petición",
-                status: res.status
-            };
-        }
+async function fetchData<T>(url: string): Promise<ApiResponse<T>> {
+  try {
+    const response = await fetch(url);
 
-        return {
-            data:body as T,
-            error:null,
-            status:res.status
-        }
-    } catch (error) {
-        //se nos cayo el internet
-        return{
-            data:null,
-            error:"fallo la conexion total, compre internet",
-            status: 500
-        };
+    if (!response.ok) {
+      return {
+        data: null,
+        status: response.status,
+        error: `HTTP error: ${response.status} ${response.statusText}`,
+      };
     }
+
+    const data = (await response.json()) as T;
+
+    return {
+      data,
+      status: response.status,
+      error: null,
+    };
+  } catch (error) {
+    return {
+      data: null,
+      status: 500,
+      error:
+        error instanceof Error ? `Network error: ${error.message}` : "Network error",
+    };
+  }
 }
+
+class ApiService<T> {
+  constructor(private readonly endpoint: string) {}
+
+  async getAll(): Promise<ApiResponse<T[]>> {
+    const response = await fetchData<T[] | ListResponse<T>>(this.endpoint);
+
+    if (!response.data) {
+      return {
+        data: null,
+        status: response.status,
+        error: response.error,
+      };
+    }
+
+    const data = Array.isArray(response.data)
+      ? response.data
+      : response.data.results;
+
+    return {
+      data,
+      status: response.status,
+      error: null,
+    };
+  }
+
+  async getOne(id: number): Promise<ApiResponse<T>> {
+    return fetchData<T>(`${this.endpoint}/${id}`);
+  }
+}
+
+async function main() {
+  const characterService = new ApiService<Character>(
+    "https://rickandmortyapi.com/api/character"
+  );
+
+  const locationService = new ApiService<ApiLocation>(
+    "https://rickandmortyapi.com/api/location"
+  );
+
+  const allCharacters = await characterService.getAll();
+  console.log("Characters:", allCharacters);
+
+  const oneCharacter = await characterService.getOne(1);
+  console.log("Character 1:", oneCharacter);
+
+  const allLocations = await locationService.getAll();
+  console.log("Locations:", allLocations);
+
+  const oneLocation = await locationService.getOne(1);
+  console.log("Location 1:", oneLocation);
+
+  const invalidCharacter = await characterService.getOne(99999);
+  console.log("Invalid character:", invalidCharacter);
+}
+
+main();
